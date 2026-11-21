@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Marquee
+## Notes: Sorts the quest tracker: quests you're making progress on go to the top, then quests in your current zone.
+## Version: 0.1.0
+## SavedVariables: MarqueeDB
+## SavedVariablesPerCharacter: MarqueeCharDB
+
+Marquee.lua
