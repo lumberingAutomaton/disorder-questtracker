@@ -1,10 +1,16 @@
 -- Marquee: sorts the quest tracker.
 --
 -- Tracker order (top to bottom):
---   1. In progress: quests with objective progress in the last few minutes, from any zone.
---      Newest to join is on top. A quest keeps its place while it stays in progress.
---   2. Quests in the current zone.
---   3. Everything else, in the order it was already in.
+--   1. Pinned: quests you tracked yourself. Newest pin on top. A pin ends when you untrack the
+--      quest or it leaves your log.
+--   2. In progress here: quests in this zone with objective progress in the last few minutes.
+--   3. In progress elsewhere: the same, for quests in other zones.
+--      In both in-progress groups the newest to join is on top, and a quest keeps its place
+--      while it stays in progress.
+--   4. Quests in the current zone.
+--   5. Everything else, in the order it was already in.
+--
+-- A quest you untrack yourself isn't re-tracked by progress until you track it again.
 --
 -- How: the tracker draws quests in watch-list order, and re-watching a quest puts it at the top
 -- of that list. So Marquee untracks and retracks quests, as few as it can, from the bottom of the
@@ -26,6 +32,16 @@ local function Log(fmt, ...)
 	local log = db.log
 	log[#log + 1] = date("%H:%M:%S ") .. (select("#", ...) > 0 and fmt:format(...) or fmt)
 	while #log > 300 do table.remove(log, 1) end
+end
+
+-- Run f, writing any error to the log instead of failing silently (script errors are off by default).
+local lastError
+local function Guard(f)
+	return function(...)
+		local ok, err = xpcall(f, debugstack and function(e) return tostring(e) .. "\n" .. debugstack(2, 4, 0) end
+			or tostring, ...)
+		if not ok and db and err ~= lastError then lastError = err; Log("error: %s", err) end
+	end
 end
 
 -- Watch list -------------------------------------------------------------------------------------
@@ -91,7 +107,9 @@ end
 local function ActiveSorted()
 	local list = {}
 	for id in pairs(char.active) do
-		if IsActive(id) and InLog(id) then list[#list + 1] = id end
+		if IsActive(id) and InLog(id) and not char.pinned[id] and not (char.ignored[id] and not IsWatched(id)) then
+			list[#list + 1] = id
+		end
 	end
 	table.sort(list, function(a, b)
 		local ja, jb = char.active[a].joined, char.active[b].joined
@@ -105,6 +123,23 @@ local function PruneActive()
 	for id in pairs(char.active) do
 		if not IsActive(id) or not InLog(id) then char.active[id] = nil end
 	end
+	for id in pairs(char.pinned) do
+		if not InLog(id) or not IsWatched(id) then char.pinned[id] = nil end
+	end
+	for id in pairs(char.ignored) do
+		if not InLog(id) then char.ignored[id] = nil end
+	end
+end
+
+local function PinnedSorted()
+	local list = {}
+	for id in pairs(char.pinned) do list[#list + 1] = id end
+	table.sort(list, function(a, b)
+		local pa, pb = char.pinned[a], char.pinned[b]
+		if pa ~= pb then return pa > pb end -- newest pin first
+		return a < b
+	end)
+	return list
 end
 
 -- Zones --------------------------------------------------------------------------------------------
@@ -126,6 +161,38 @@ end
 -- Returns a function telling whether a quest belongs to the zone you're in.
 -- Uses the quest's own map (where its objectives are). The quest log header is only a fallback
 -- for quests with no map, because headers often name the quest-giver's zone instead.
+-- Loose place-name match: "The Stockade" matches "Stormwind Stockade". Lowercase, drop a
+-- leading "the" and punctuation, then accept equal names or one containing the other.
+local function Norm(name)
+	if type(name) ~= "string" then return nil end
+	name = name:lower():gsub("^the%s+", ""):gsub("[%p]", ""):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	return name ~= "" and name or nil
+end
+
+local function SamePlace(a, b)
+	a, b = Norm(a), Norm(b)
+	if not a or not b then return false end
+	if a == b then return true end
+	if #a < 4 or #b < 4 then return false end
+	return a:find(b, 1, true) ~= nil or b:find(a, 1, true) ~= nil
+end
+
+-- Log quests Marquee may show: real quests, not headers, hidden or world/bonus tasks.
+local function LogQuests()
+	local list, header = {}, nil
+	for i = 1, C_QuestLog.GetNumQuestLogEntries() do
+		local info = C_QuestLog.GetInfo(i)
+		if info then
+			if info.isHeader then
+				header = info.title
+			elseif info.questID and info.questID > 0 and not info.isHidden and not info.isTask and not info.isBounty then
+				list[#list + 1] = { id = info.questID, header = header }
+			end
+		end
+	end
+	return list
+end
+
 local function ZoneTester()
 	local here = ZoneOf(C_Map.GetBestMapForUnit("player"))
 	local onMap, headers = {}, {}
@@ -142,12 +209,23 @@ local function ZoneTester()
 			elseif info.questID then headers[info.questID] = header end
 		end
 	end
-	local zoneName = GetZoneText()
+	-- Place names to match quest log headers against. In a dungeon the game often has no map,
+	-- and its name differs from the log header ("Stormwind Stockade" vs "The Stockade").
+	local names = { GetZoneText(), GetRealZoneText() }
+	local inInstance = IsInInstance()
+	if inInstance then names[#names + 1] = (GetInstanceInfo()) end
+	local function HeaderHere(questID)
+		local h = headers[questID]
+		if not h then return false end
+		for _, n in ipairs(names) do if SamePlace(h, n) then return true end end
+		return false
+	end
 	return function(questID)
 		if onMap[questID] then return true end
 		local m = GetQuestUiMapID and GetQuestUiMapID(questID)
-		if m and m > 0 then return here ~= nil and ZoneOf(m) == here end
-		return headers[questID] ~= nil and headers[questID] == zoneName
+		if m and m > 0 and here then return ZoneOf(m) == here or (inInstance and HeaderHere(questID)) end
+		-- No quest map, or no player map (dungeons): fall back to the log header.
+		return HeaderHere(questID)
 	end
 end
 
@@ -188,35 +266,108 @@ local function InOrder(want, from, have)
 	return true
 end
 
+local applying = false -- true while Marquee itself is changing the watch list
+
+local function MaxWatches()
+	return Constants and Constants.QuestWatchConsts and Constants.QuestWatchConsts.MAX_QUEST_WATCHES or 25
+end
+
+-- Marquee sorts the whole quest log; the tracker shows the top MaxWatches() of it.
+-- Blizzard's colour band: 0 grey, 1 green, 2 yellow, 3 orange, 4 red. Unknown sorts after yellow.
+local function Difficulty(id)
+	local f = C_PlayerInfo and C_PlayerInfo.GetContentDifficultyQuestForPlayer
+	local ok, d = pcall(f or error, id)
+	if ok and type(d) == "number" and not (issecretvalue and issecretvalue(d)) then return d end
+	return 2.5
+end
+
+local function Level(id)
+	local f = C_QuestLog.GetQuestDifficultyLevel
+	local ok, l = pcall(f or error, id)
+	if ok and type(l) == "number" and not (issecretvalue and issecretvalue(l)) then return l end
+	return 0
+end
+
 local function Apply(reason)
 	PruneActive()
 	local current = WatchOrder()
 	local inZone = ZoneTester()
+	local logQuests = LogQuests()
 
-	-- Wanted order: in-progress, then zone quests, then the rest (both in their current order).
+	-- Wanted order: pinned, in progress here, zone quests, in progress elsewhere, the rest.
+	-- Place first, then recency. Zone and rest are sorted by difficulty (grey first here, last in the rest), then
+	-- level, then tracked quests in their current order, then untracked ones in log order.
+	-- Quests you untracked yourself are left out unless pinned or in progress.
 	local want, placed = {}, {}
-	local prefix = 0
-	for _, id in ipairs(ActiveSorted()) do
-		want[#want + 1] = id; placed[id] = true
+	local function Add(id) want[#want + 1] = id; placed[id] = true end
+	for _, id in ipairs(PinnedSorted()) do Add(id) end
+	local active = ActiveSorted()
+	for _, id in ipairs(active) do if inZone(id) then Add(id) end end
+	local function Group(test, greyLast)
+		local g = {}
+		for _, id in ipairs(current) do
+			if not placed[id] and test(id) then g[#g + 1] = id; placed[id] = true end
+		end
+		for _, q in ipairs(logQuests) do
+			local id = q.id
+			if not placed[id] and not IsWatched(id) and not char.ignored[id] and test(id) then
+				g[#g + 1] = id; placed[id] = true
+			end
+		end
+		local key = {}
+		for i, id in ipairs(g) do
+			local d = Difficulty(id)
+			if greyLast and d == 0 then d = 5 end
+			key[id] = { d, Level(id), i }
+		end
+		table.sort(g, function(a, b)
+			local x, y = key[a], key[b]
+			if x[1] ~= y[1] then return x[1] < y[1] end
+			if x[2] ~= y[2] then return x[2] < y[2] end
+			return x[3] < y[3]
+		end)
+		for _, id in ipairs(g) do want[#want + 1] = id end
 	end
+	Group(inZone)
+	for _, id in ipairs(active) do if not placed[id] then Add(id) end end
+	Group(function() return true end, true)
+
+	-- Only the top of the list fits in the tracker.
+	local max = MaxWatches()
+	for i = #want, max + 1, -1 do want[i] = nil end
+	local wanted = {}
+	for _, id in ipairs(want) do wanted[id] = true end
+
+	-- Tracked quests that no longer fit get untracked (bottom of the list first).
+	local drop, kept = {}, {}
 	for _, id in ipairs(current) do
-		if not placed[id] and inZone(id) then want[#want + 1] = id; placed[id] = true end
-	end
-	prefix = #want
-	for _, id in ipairs(current) do
-		if not placed[id] then want[#want + 1] = id; placed[id] = true end
+		if wanted[id] then kept[#kept + 1] = id else drop[#drop + 1] = id end
 	end
 
-	-- Find the fewest top quests to retrack: the smallest k such that everything after the first k
-	-- is already in the right relative order. Then retrack want[k], ..., want[1] (each lands on top).
+	-- Fewest retracks: the smallest k such that everything after the first k quests is already
+	-- tracked and in the right relative order. Then retrack want[k] .. want[1] (each lands on top).
 	local k = 0
-	while k < prefix and not InOrder(want, k + 1, current) do k = k + 1 end
-	if k == 0 then return end
+	while k < #want and not InOrder(want, k + 1, kept) do k = k + 1 end
+	if k == 0 and #drop == 0 then return end
 
-	local keep = {}
-	for i = 1, prefix do keep[want[i]] = true end
-	for i = k, 1, -1 do Retrack(want[i], keep) end
-	Log("%s: retracked %d (%s)", reason, k, table.concat(want, ",", 1, k))
+	applying = true
+	local ok, err = pcall(function()
+		for i = #drop, 1, -1 do C_QuestLog.RemoveQuestWatch(drop[i]) end
+		for i = k, 1, -1 do Retrack(want[i], wanted) end
+	end)
+	applying = false
+	if not ok then Log("error: %s", tostring(err)) end
+	-- Read the result back: if the game's watch list isn't what we asked for, say so.
+	local got = WatchOrder()
+	for i, id in ipairs(want) do
+		if got[i] ~= id then
+			Log("mismatch at #%d: wanted %s, got %s (wanted %s / got %s)", i, tostring(id), tostring(got[i]),
+				table.concat(want, ",", i, math.min(#want, i + 4)), table.concat(got, ",", i, math.min(#got, i + 4)))
+			break
+		end
+	end
+	Log("%s: retracked %d (%s)%s", reason, k, table.concat(want, ",", 1, k),
+		#drop > 0 and (", untracked " .. table.concat(drop, ",")) or "")
 end
 
 -- Scheduling ---------------------------------------------------------------------------------------
@@ -252,12 +403,13 @@ end
 -- (Re)start the quiet timer: Flush runs once events have stopped for quietSeconds.
 local function Schedule()
 	if timer then timer:Cancel() end
-	timer = C_Timer.NewTimer(db.quietSeconds, Flush)
+	timer = C_Timer.NewTimer(db.quietSeconds, Guard(Flush))
 end
 
 -- Events -------------------------------------------------------------------------------------------
 
 local lastZone
+local acceptedAt = {} -- questID -> GetTime() of QUEST_ACCEPTED
 
 local function OnEvent(_, event, ...)
 	if event == "ADDON_LOADED" then
@@ -268,17 +420,19 @@ local function OnEvent(_, event, ...)
 		for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 		db.log = db.log or {}
 		char.active = char.active or {}
+		char.pinned = char.pinned or {} -- questID -> time() pinned
+		char.ignored = char.ignored or {} -- questID -> true: you untracked it, progress won't re-track it
 		frame:UnregisterEvent("ADDON_LOADED")
 		return
 	end
 
 	if event == "PLAYER_ENTERING_WORLD" then
-		C_Timer.After(2, function()
+		C_Timer.After(2, Guard(function()
 			SnapshotAll()
 			lastZone = ZoneOf(C_Map.GetBestMapForUnit("player"))
 			wantApply = "login"
 			Schedule()
-		end)
+		end))
 	elseif event == "QUEST_WATCH_UPDATE" then
 		local id = ...
 		if id then pending[id] = true end
@@ -286,13 +440,43 @@ local function OnEvent(_, event, ...)
 	elseif event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_LOG_UPDATE" then
 		-- Only extend the wait while a quest update is still settling; QUEST_LOG_UPDATE fires a lot.
 		if (event ~= "UNIT_QUEST_LOG_CHANGED" or ... == "player") and next(pending) then Schedule() end
+	elseif event == "QUEST_WATCH_LIST_CHANGED" then
+		local id, added = ...
+		if applying or not id then return end -- our own change, or Blizzard's zone sort (no args)
+		if added then
+			-- Accepting a quest auto-tracks it, and QUEST_ACCEPTED arrives right after. Wait a
+			-- moment so that case isn't mistaken for you ticking the box.
+			C_Timer.After(0.5, Guard(function()
+				if acceptedAt[id] and GetTime() - acceptedAt[id] < 2 then return end
+				if not IsWatched(id) then return end
+				char.pinned[id] = time()
+				char.ignored[id] = nil
+				Log("pinned %d", id)
+				wantApply = wantApply or "pin"
+				Schedule()
+			end))
+		else
+			-- You untracked it (or it was turned in; QUEST_REMOVED cleans that up).
+			char.pinned[id] = nil
+			char.ignored[id] = true
+		end
 	elseif event == "QUEST_ACCEPTED" then
 		local id = ...
+		if id then acceptedAt[id] = GetTime() end
 		-- Accepting doesn't count as progress; just record the starting numbers.
-		C_Timer.After(0.5, function() if id and InLog(id) then snapshots[id] = Snapshot(id) end end)
+		C_Timer.After(0.5, Guard(function() if id and InLog(id) then snapshots[id] = Snapshot(id) end end))
+		-- It still needs a place in the order (at 25 tracked, the game won't track it at all).
+		wantApply = wantApply or "accept"
+		Schedule()
 	elseif event == "QUEST_REMOVED" then
 		local id = ...
-		if id then snapshots[id] = nil; char.active[id] = nil; pending[id] = nil end
+		if id then
+			snapshots[id] = nil; char.active[id] = nil; pending[id] = nil
+			char.pinned[id] = nil; char.ignored[id] = nil; acceptedAt[id] = nil
+			-- A slot may have opened up.
+			wantApply = wantApply or "removed"
+			Schedule()
+		end
 	elseif event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED" then
 		if UnitOnTaxi("player") then return end -- flights cross many zones; sort after landing
 		local z = ZoneOf(C_Map.GetBestMapForUnit("player"))
@@ -310,10 +494,10 @@ local function OnEvent(_, event, ...)
 	end
 end
 
-frame:SetScript("OnEvent", OnEvent)
+frame:SetScript("OnEvent", Guard(OnEvent))
 frame:RegisterEvent("ADDON_LOADED")
 for _, e in ipairs({
 	"PLAYER_ENTERING_WORLD", "QUEST_WATCH_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_LOG_UPDATE",
-	"QUEST_ACCEPTED", "QUEST_REMOVED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
+	"QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_WATCH_LIST_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
 	"PLAYER_CONTROL_GAINED", "PLAYER_REGEN_ENABLED",
 }) do frame:RegisterEvent(e) end

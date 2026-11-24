@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Marquee
-## Notes: Sorts the quest tracker: quests you're making progress on go to the top, then quests in your current zone.
-## Version: 0.1.0
+## Notes: Sorts the quest tracker: quests you pin, then quests you're making progress on, then quests in your current zone.
+## Version: 0.2.0
 ## SavedVariables: MarqueeDB
 ## SavedVariablesPerCharacter: MarqueeCharDB
 

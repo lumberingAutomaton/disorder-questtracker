@@ -1,20 +1,30 @@
 # Marquee
 
-A World of Warcraft: Forever addon that keeps the quest tracker in a useful order. The quests you're working on go to the top, then the quests in the zone you're in.
+A World of Warcraft: Forever addon that keeps the quest tracker in a useful order. Quests you pin go to the top, then the ones you're working on, then the quests in the zone you're in.
 
 ## How it sorts
 
 From top to bottom:
 
-1. **In progress**: any quest whose objectives moved in the last 5 minutes, from any zone. When a quest joins this group it goes to the top. After that it stays put while you keep working on it, so two quests on the same mobs don't keep swapping places. After 5 minutes without progress it drops back down.
-2. **This zone**: quests whose objectives are in your current zone.
-3. **Everything else**, in the order it was already in.
+1. **Pinned**: quests you track yourself. Tick a quest's track box, or untick and re-tick one that's already tracked, and it goes to the top and stays there. The newest pin goes on top. A pin ends when you untrack the quest or it leaves your log.
+2. **In progress here**: quests in your current zone whose objectives moved in the last 5 minutes.
+3. **This zone**: other quests whose objectives are in your current zone.
+4. **In progress elsewhere**: quests in other zones whose objectives moved in the last 5 minutes. Usually these are quests you were working on just before you left a zone.
+5. **Everything else**.
+
+The rule is place first, then recency: the top of the tracker is about where you are, and recent progress only decides the order within a place.
+
+"This zone" and "everything else" are sorted by Blizzard's quest colour, the one the tracker uses for quest names. In this zone, grey comes first (do it now or abandon it), then green, yellow, orange and red. In everything else, grey goes to the bottom, since it's not worth a trip. Within a colour, lower-level quests come first. This keeps hard quests from filling the 25 tracker slots while easier ones are left out.
+
+Marquee sorts your whole quest log, not just the quests you track. The tracker shows the top 25, so quests in this zone get tracked when you arrive, and quests near the bottom drop off the tracker when it's full. Pinned and in-progress quests are never the ones that drop off.
+
+In both in-progress groups, a quest joining the group goes to the top. After that it stays put while you keep working on it, so two quests on the same mobs don't keep swapping places. After 5 minutes without progress it drops back down.
 
 Other details:
 
-- Accepting a quest doesn't count as progress. Only real objective changes do (e.g. 3/10 → 4/10).
-- If an untracked quest makes progress, Marquee tracks it and puts it on top. When the tracker is full (25 quests), the bottom quest makes room.
-- "This zone" uses where the quest's objectives are, not the quest log header. Headers often name the quest-giver's zone. The header is only used for quests with no map location, such as some dungeon quests.
+- Accepting a quest doesn't count as progress or as a pin. Only real objective changes count as progress (e.g. 3/10 → 4/10).
+- If you untrack a quest yourself, Marquee leaves it untracked, even when it makes progress, until you track it again.
+- "This zone" uses where the quest's objectives are, not the quest log header. Headers often name the quest-giver's zone. The header is only used for quests with no map location, and inside dungeons, where the game often has no map. Dungeon names are matched loosely, so the header "The Stockade" counts as "Stormwind Stockade".
 
 ## When it moves things
 
