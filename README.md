@@ -1,4 +1,4 @@
-# Marquee
+# Disorder - Quest Tracker
 
 A World of Warcraft: Forever addon that keeps the quest tracker in a useful order. Quests you pin go to the top, then the ones you're working on, then the quests in the zone you're in.
 
@@ -18,14 +18,14 @@ The rule is place first, then recency: the top of the tracker is about where you
 
 "Everything else" is only sorted when you change zones or log in. In between it keeps its order, and a slot freed by a turn-in stays empty until then. A quest can only be tracked at the top, so sorting that group, or filling a slot at the bottom, means retracking every quest above it.
 
-Marquee sorts your whole quest log, not just the quests you track. The tracker shows the top 25, so quests in this zone get tracked when you arrive, and quests near the bottom drop off the tracker when it's full. Pinned and in-progress quests are never the ones that drop off.
+Disorder - Quest Tracker sorts your whole quest log, not just the quests you track. The tracker shows the top 25, so quests in this zone get tracked when you arrive, and quests near the bottom drop off the tracker when it's full. Pinned and in-progress quests are never the ones that drop off.
 
 In both in-progress groups, a quest joining the group goes to the top. After that it stays put while you keep working on it, so two quests on the same mobs don't keep swapping places. After 5 minutes without progress it drops back down.
 
 Other details:
 
 - Accepting a quest doesn't count as progress or as a pin. Only real objective changes count as progress (e.g. 3/10 → 4/10).
-- If you untrack a quest yourself, Marquee leaves it untracked, even when it makes progress, until you track it again.
+- If you untrack a quest yourself, Disorder - Quest Tracker leaves it untracked, even when it makes progress, until you track it again.
 - "This zone" uses where the quest's objectives are, not the quest log header. Headers often name the quest-giver's zone. The header is only used for quests with no map location, and inside dungeons, where the game often has no map. Dungeon names are matched loosely, so the header "The Stockade" counts as "Stormwind Stockade".
 
 ## When it moves things
@@ -39,11 +39,11 @@ It sorts by untracking and retracking quests, like clicking the track checkbox o
 
 ## Install
 
-Copy or symlink this folder into `World of Warcraft/_forever_/Interface/AddOns/Marquee`, then restart the game.
+Copy or symlink this folder into `World of Warcraft/_forever_/Interface/AddOns/Disorder_QuestTracker`, then restart the game.
 
 ## Settings
 
-There's no options window yet. Settings are stored in `MarqueeDB`:
+There's no options window yet. Settings are stored in `Disorder_QuestTrackerDB`:
 
 - `activeMinutes` (5): how long a quest stays in progress after its last progress.
 - `quietSeconds` (1.5): wait after quest updates go quiet before sorting.

@@ -1,4 +1,4 @@
--- Marquee: sorts the quest tracker.
+-- Disorder - Quest Tracker: sorts the quest tracker.
 --
 -- Tracker order (top to bottom):
 --   1. Pinned: quests you tracked yourself. Newest pin on top. A pin ends when you untrack the
@@ -13,7 +13,7 @@
 -- A quest you untrack yourself isn't re-tracked by progress until you track it again.
 --
 -- How: the tracker draws quests in watch-list order, and re-watching a quest puts it at the top
--- of that list. So Marquee untracks and retracks quests, as few as it can, from the bottom of the
+-- of that list. So Disorder - Quest Tracker untracks and retracks quests, as few as it can, from the bottom of the
 -- wanted order upward. It waits for quest events to go quiet, never does it in combat, and
 -- ignores zone changes while on a flight path.
 
@@ -26,7 +26,7 @@ local DEFAULTS = {
 	retrackSeconds = 0.1, -- pause between retracks while rebuilding the list; 0 = all at once
 }
 
-local db, char -- MarqueeDB (account), MarqueeCharDB (per character)
+local db, char -- Disorder_QuestTrackerDB (account), Disorder_QuestTrackerCharDB (per character)
 local frame = CreateFrame("Frame")
 
 -- Debug log, kept short. Saved so it can be read from the SavedVariables file.
@@ -179,7 +179,7 @@ local function SamePlace(a, b)
 	return a:find(b, 1, true) ~= nil or b:find(a, 1, true) ~= nil
 end
 
--- Log quests Marquee may show: real quests, not headers, hidden or world/bonus tasks.
+-- Log quests Disorder - Quest Tracker may show: real quests, not headers, hidden or world/bonus tasks.
 local function LogQuests()
 	local list, header = {}, nil
 	for i = 1, C_QuestLog.GetNumQuestLogEntries() do
@@ -268,7 +268,7 @@ local function InOrder(want, from, have)
 	return true
 end
 
-local applying = false -- true while Marquee itself is changing the watch list
+local applying = false -- true while Disorder - Quest Tracker itself is changing the watch list
 local running -- the sort currently retracking step by step, if any
 local wantApply -- reason string for the next sort, or nil
 
@@ -282,7 +282,7 @@ local function MaxWatches()
 	return Constants and Constants.QuestWatchConsts and Constants.QuestWatchConsts.MAX_QUEST_WATCHES or 25
 end
 
--- Marquee sorts the whole quest log; the tracker shows the top MaxWatches() of it.
+-- Disorder - Quest Tracker sorts the whole quest log; the tracker shows the top MaxWatches() of it.
 -- Blizzard's colour band: 0 grey, 1 green, 2 yellow, 3 orange, 4 red. Unknown sorts after yellow.
 local function Difficulty(id)
 	local f = C_PlayerInfo and C_PlayerInfo.GetContentDifficultyQuestForPlayer
@@ -454,9 +454,9 @@ local acceptedAt = {} -- questID -> GetTime() of QUEST_ACCEPTED
 local function OnEvent(_, event, ...)
 	if event == "ADDON_LOADED" then
 		if ... ~= ADDON then return end
-		MarqueeDB = MarqueeDB or {}
-		MarqueeCharDB = MarqueeCharDB or {}
-		db, char = MarqueeDB, MarqueeCharDB
+		Disorder_QuestTrackerDB = Disorder_QuestTrackerDB or {}
+		Disorder_QuestTrackerCharDB = Disorder_QuestTrackerCharDB or {}
+		db, char = Disorder_QuestTrackerDB, Disorder_QuestTrackerCharDB
 		for k, v in pairs(DEFAULTS) do if db[k] == nil then db[k] = v end end
 		db.log = db.log or {}
 		char.active = char.active or {}

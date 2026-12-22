@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Disorder - Quest Tracker
+## Category: Disorder
+## Notes: Sorts the quest tracker: quests you pin, then quests you're making progress on, then quests in your current zone.
+## Version: 0.2.0
+## SavedVariables: Disorder_QuestTrackerDB
+## SavedVariablesPerCharacter: Disorder_QuestTrackerCharDB
+
+QuestTracker.lua

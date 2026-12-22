@@ -1,5 +1,5 @@
--- Offline test of the Marquee sort against a mocked tracker. Not loaded by the game.
--- Usage: lua dev/sim.lua Marquee.lua [watch cap] [retrack seconds]
+-- Offline test of the Disorder - Quest Tracker sort against a mocked tracker. Not loaded by the game.
+-- Usage: lua dev/sim.lua QuestTracker.lua [watch cap] [retrack seconds]
 local MAX = arg[2] and tonumber(arg[2]) or 25
 local watch = {}   -- watch list, index 1 = top of the tracker
 local logList = {} -- quest log in order: { id = , header = }
@@ -99,9 +99,9 @@ local function setLog(groups)
 	end
 end
 
-if arg[3] then MarqueeDB = { retrackSeconds = tonumber(arg[3]) } end
-assert(loadfile(arg[1]))("Marquee")
-ev("ADDON_LOADED", "Marquee")
+if arg[3] then Disorder_QuestTrackerDB = { retrackSeconds = tonumber(arg[3]) } end
+assert(loadfile(arg[1]))("Disorder_QuestTracker")
+ev("ADDON_LOADED", "Disorder_QuestTracker")
 
 -- Quests 1-7. Zone 1 quests: 3, 5. Watched 1-6; 7 is untracked.
 setLog({ { "Z1", 3, 5 }, { "Z2", 1, 2, 4, 6, 7 } })
@@ -137,7 +137,7 @@ for _, id in ipairs({ 9, 10, 11 }) do table.insert(logList, { id = id, header = 
 zoneOf[9], zoneOf[10], zoneOf[11] = 0, 0, 5
 here, zoneName, instanceName = nil, "Stormwind Stockade", "Stormwind Stockade"
 ev("ZONE_CHANGED_NEW_AREA")
-if (MarqueeDB.retrackSeconds or 0) > 0 then
+if (Disorder_QuestTrackerDB.retrackSeconds or 0) > 0 then
 	-- A fight starts partway through the step-by-step sort: it stops, and finishes after the fight.
 	advance(1.5 + 0.25) inCombat = true advance(5)
 	local mid = table.concat(watch, ",")
@@ -184,11 +184,11 @@ expect("accept at the cap: 18 sorted into the zone group; the rest left as it wa
 -- Turn in 13: a slot frees up, but nothing is pulled in to fill it, so nothing is retracked.
 for i, q in ipairs(logList) do if q.id == 13 then table.remove(logList, i) break end end
 C_QuestLog.RemoveQuestWatch(13) ev("QUEST_REMOVED", 13)
-local nLog = #MarqueeDB.log
+local nLog = #Disorder_QuestTrackerDB.log
 advance(4)
 expect("turn-in: no rebuild, the slot stays free",
-	(#MarqueeDB.log == nLog and "" or MarqueeDB.log[#MarqueeDB.log] .. " / ") .. table.concat(watch, ","))
-for _, l in ipairs(MarqueeDB.log) do if os.getenv("SIMLOG") then print("  log " .. l) end end
+	(#Disorder_QuestTrackerDB.log == nLog and "" or Disorder_QuestTrackerDB.log[#Disorder_QuestTrackerDB.log] .. " / ") .. table.concat(watch, ","))
+for _, l in ipairs(Disorder_QuestTrackerDB.log) do if os.getenv("SIMLOG") then print("  log " .. l) end end
 print(("%d passed, %d failed"):format(passed, failed))
 if MAX < 25 then print("(cap " .. MAX .. ")") end
 os.exit(failed == 0 and 0 or 1)
