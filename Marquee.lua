@@ -22,6 +22,8 @@ local ADDON = ...
 local DEFAULTS = {
 	activeMinutes = 5, -- how long a quest stays "in progress" after its last progress
 	quietSeconds = 1.5, -- wait this long after the last quest event before acting
+	acceptSeconds = 3, -- after accepting a quest, wait this long instead (restarts on each accept)
+	retrackSeconds = 0.1, -- pause between retracks while rebuilding the list; 0 = all at once
 }
 
 local db, char -- MarqueeDB (account), MarqueeCharDB (per character)
@@ -267,6 +269,14 @@ local function InOrder(want, from, have)
 end
 
 local applying = false -- true while Marquee itself is changing the watch list
+local running -- the sort currently retracking step by step, if any
+local wantApply -- reason string for the next sort, or nil
+
+-- Nothing moves in combat (secure quest item buttons) or on a flight path.
+local function CanApply()
+	return not InCombatLockdown() and not UnitOnTaxi("player")
+end
+
 
 local function MaxWatches()
 	return Constants and Constants.QuestWatchConsts and Constants.QuestWatchConsts.MAX_QUEST_WATCHES or 25
@@ -330,7 +340,14 @@ local function Apply(reason)
 	end
 	Group(inZone)
 	for _, id in ipairs(active) do if not placed[id] then Add(id) end end
-	Group(function() return true end, true)
+	if reason == "zone" or reason == "login" then
+		Group(function() return true end, true)
+	else
+		-- Between zone changes, leave "everything else" as it is: no difficulty sort and no new
+		-- quests pulled in. Either would mean retracking everything above it (a quest can only be
+		-- tracked at the top), so a single turn-in could rebuild the whole tracker.
+		for _, id in ipairs(current) do if not placed[id] then Add(id) end end
+	end
 
 	-- Only the top of the list fits in the tracker.
 	local max = MaxWatches()
@@ -350,35 +367,55 @@ local function Apply(reason)
 	while k < #want and not InOrder(want, k + 1, kept) do k = k + 1 end
 	if k == 0 and #drop == 0 then return end
 
-	applying = true
-	local ok, err = pcall(function()
-		for i = #drop, 1, -1 do C_QuestLog.RemoveQuestWatch(drop[i]) end
-		for i = k, 1, -1 do Retrack(want[i], wanted) end
-	end)
-	applying = false
-	if not ok then Log("error: %s", tostring(err)) end
-	-- Read the result back: if the game's watch list isn't what we asked for, say so.
-	local got = WatchOrder()
-	for i, id in ipairs(want) do
-		if got[i] ~= id then
-			Log("mismatch at #%d: wanted %s, got %s (wanted %s / got %s)", i, tostring(id), tostring(got[i]),
-				table.concat(want, ",", i, math.min(#want, i + 4)), table.concat(got, ",", i, math.min(#got, i + 4)))
-			break
-		end
+	-- Untrack what no longer fits now, then retrack want[k] .. want[1], one every retrackSeconds
+	-- (a burst of tracker changes seems to leave the tracker drawing empty gaps).
+	local function Step(f)
+		applying = true
+		local ok, err = pcall(f)
+		applying = false
+		if not ok then Log("error: %s", tostring(err)) end
 	end
-	Log("%s: retracked %d (%s)%s", reason, k, table.concat(want, ",", 1, k),
-		#drop > 0 and (", untracked " .. table.concat(drop, ",")) or "")
+	Step(function() for i = #drop, 1, -1 do C_QuestLog.RemoveQuestWatch(drop[i]) end end)
+	local function Done()
+		-- Read the result back: if the game's watch list isn't what we asked for, say so.
+		local got = WatchOrder()
+		for i, id in ipairs(want) do
+			if got[i] ~= id then
+				Log("mismatch at #%d: wanted %s, got %s (wanted %s / got %s)", i, tostring(id), tostring(got[i]),
+					table.concat(want, ",", i, math.min(#want, i + 4)), table.concat(got, ",", i, math.min(#got, i + 4)))
+				break
+			end
+		end
+		Log("%s: retracked %d (%s)%s", reason, k, table.concat(want, ",", 1, k),
+			#drop > 0 and (", untracked " .. table.concat(drop, ",")) or "")
+	end
+	local delay = db.retrackSeconds or 0
+	if delay <= 0 then
+		Step(function() for i = k, 1, -1 do Retrack(want[i], wanted) end end)
+		return Done()
+	end
+	local run = {}
+	running = run
+	local i = k
+	local function Next()
+		if running ~= run then return end -- a newer sort took over
+		if not CanApply() then -- combat or a flight: stop, and sort again afterwards
+			running = nil
+			wantApply = wantApply or reason
+			return
+		end
+		Step(function() Retrack(want[i], wanted) end)
+		i = i - 1
+		if i >= 1 then C_Timer.After(delay, Guard(Next)) else running = nil; Done() end
+	end
+	Next()
 end
 
 -- Scheduling ---------------------------------------------------------------------------------------
 
 local pending = {} -- questIDs with a QUEST_WATCH_UPDATE since the last check
-local wantApply -- reason string, or nil
 local timer
 
-local function CanApply()
-	return not InCombatLockdown() and not UnitOnTaxi("player")
-end
 
 local function Flush()
 	timer = nil
@@ -401,9 +438,12 @@ local function Flush()
 end
 
 -- (Re)start the quiet timer: Flush runs once events have stopped for quietSeconds.
+-- After accepting a quest, wait longer: right after accept the game may not have the quest's
+-- details yet, and retracking it then can leave an empty block in the tracker until a reload.
+local holdUntil = 0
 local function Schedule()
 	if timer then timer:Cancel() end
-	timer = C_Timer.NewTimer(db.quietSeconds, Guard(Flush))
+	timer = C_Timer.NewTimer(math.max(db.quietSeconds, holdUntil - GetTime()), Guard(Flush))
 end
 
 -- Events -------------------------------------------------------------------------------------------
@@ -467,6 +507,7 @@ local function OnEvent(_, event, ...)
 		C_Timer.After(0.5, Guard(function() if id and InLog(id) then snapshots[id] = Snapshot(id) end end))
 		-- It still needs a place in the order (at 25 tracked, the game won't track it at all).
 		wantApply = wantApply or "accept"
+		holdUntil = GetTime() + db.acceptSeconds -- each accept restarts it, so a batch sorts once
 		Schedule()
 	elseif event == "QUEST_REMOVED" then
 		local id = ...

@@ -16,7 +16,7 @@
 - Pins: a `QUEST_WATCH_LIST_CHANGED(id, true)` that isn't Marquee's own (`applying` flag; the event fires
   synchronously inside Add/RemoveQuestWatch) and isn't followed by `QUEST_ACCEPTED` within 2 s (auto-track on accept)
   pins the quest. `(id, false)` from outside unpins it and marks it ignored, so progress won't re-track it.
-- `dev/sim.lua` runs the real sort against a mocked tracker: `lua dev/sim.lua Marquee.lua [watch cap]`. 17 scenarios
+- `dev/sim.lua` runs the real sort against a mocked tracker: `lua dev/sim.lua Marquee.lua [watch cap]`. 20 scenarios
   (with a small cap the last two expected strings are for cap 25 and will differ).
 - Zone test: quest map (`GetQuestUiMapID`, walked up to zone level) against the player's zone; the log header is the
   fallback for quests with no map and inside instances, matched loosely against zone, real zone and instance names.
@@ -56,5 +56,10 @@
 - [x] Difficulty sub-sort (0.2.0): `C_PlayerInfo.GetContentDifficultyQuestForPlayer`, grey first in the zone group, grey last in the rest, level tie-break.
 - [x] "In progress elsewhere" moved below "this zone" (place first, then recency).
 - [ ] Not yet checked in game: does the difficulty API return real values on Forever?
-- [ ] Options panel (no slash commands) for the 5-minute window and the quiet delay.
-- [ ] Remove QuestSortProbe (folder, AddOns symlink, SavedVariables file + .bak) after one good Marquee session.
+- [ ] Options panel (parked 2026-11-26; no slash commands): a panel in Options → AddOns with sliders that show
+      their current value, for activeMinutes, quietSeconds, acceptSeconds and retrackSeconds. For now settings are
+      changed with `/run MarqueeDB.retrackSeconds = 0` (no feedback; check with `/run print(MarqueeDB.retrackSeconds)`).
+- [x] "Everything else" is only sorted (and only gets new quests) on zone/login sorts. A turn-in was rebuilding
+      all 25: filling the bottom slot means retracking everything above it.
+- [x] QuestSortProbe unhooked (AddOns symlink removed 2026-11-26). Source still in ~/Source/QuestSortProbe and its
+      SavedVariables file still there; delete both once we're sure we won't need it.

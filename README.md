@@ -16,6 +16,8 @@ The rule is place first, then recency: the top of the tracker is about where you
 
 "This zone" and "everything else" are sorted by Blizzard's quest colour, the one the tracker uses for quest names. In this zone, grey comes first (do it now or abandon it), then green, yellow, orange and red. In everything else, grey goes to the bottom, since it's not worth a trip. Within a colour, lower-level quests come first. This keeps hard quests from filling the 25 tracker slots while easier ones are left out.
 
+"Everything else" is only sorted when you change zones or log in. In between it keeps its order, and a slot freed by a turn-in stays empty until then. A quest can only be tracked at the top, so sorting that group, or filling a slot at the bottom, means retracking every quest above it.
+
 Marquee sorts your whole quest log, not just the quests you track. The tracker shows the top 25, so quests in this zone get tracked when you arrive, and quests near the bottom drop off the tracker when it's full. Pinned and in-progress quests are never the ones that drop off.
 
 In both in-progress groups, a quest joining the group goes to the top. After that it stays put while you keep working on it, so two quests on the same mobs don't keep swapping places. After 5 minutes without progress it drops back down.
@@ -29,8 +31,9 @@ Other details:
 ## When it moves things
 
 - It waits until quest updates have been quiet for 1.5 seconds, then sorts once.
+- After you accept a quest it waits 3 seconds instead, restarting with each accept, so a batch picked up at a quest hub is sorted once. Sorting a quest the moment it's accepted can leave an empty gap in the tracker until a reload.
 - It never moves anything in combat or on a flight path. It catches up after the fight or after you land.
-- It moves as few quests as possible, usually just one.
+- It moves as few quests as possible, usually just one, and retracks them one at a time, 0.1 seconds apart. Bursts of tracker changes seemed to leave empty gaps in the tracker.
 
 It sorts by untracking and retracking quests, like clicking the track checkbox off and on. That puts a quest at the top of Blizzard's own tracker, so the tracker looks and works as normal.
 
@@ -40,7 +43,12 @@ Copy or symlink this folder into `World of Warcraft/_forever_/Interface/AddOns/M
 
 ## Settings
 
-There's no options window yet. The 5-minute window and the 1.5-second wait are stored as `activeMinutes` and `quietSeconds` in `MarqueeDB`.
+There's no options window yet. Settings are stored in `MarqueeDB`:
+
+- `activeMinutes` (5): how long a quest stays in progress after its last progress.
+- `quietSeconds` (1.5): wait after quest updates go quiet before sorting.
+- `acceptSeconds` (3): wait after accepting a quest instead, restarting with each accept.
+- `retrackSeconds` (0.1): pause between retracks while rebuilding the list. 0 does it all at once.
 
 ## Compatibility
 

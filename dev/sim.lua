@@ -1,5 +1,5 @@
 -- Offline test of the Marquee sort against a mocked tracker. Not loaded by the game.
--- Usage: lua dev/sim.lua Marquee.lua [watch cap]
+-- Usage: lua dev/sim.lua Marquee.lua [watch cap] [retrack seconds]
 local MAX = arg[2] and tonumber(arg[2]) or 25
 local watch = {}   -- watch list, index 1 = top of the tracker
 local logList = {} -- quest log in order: { id = , header = }
@@ -48,7 +48,8 @@ GetZoneText = function() return zoneName end
 GetRealZoneText = function() return zoneName end
 IsInInstance = function() return instanceName ~= nil end
 GetInstanceInfo = function() return instanceName end
-InCombatLockdown = function() return false end
+inCombat = false
+InCombatLockdown = function() return inCombat end
 UnitOnTaxi = function() return false end
 GetTime = function() return clock end
 time = function() return math.floor(clock) end
@@ -98,6 +99,7 @@ local function setLog(groups)
 	end
 end
 
+if arg[3] then MarqueeDB = { retrackSeconds = tonumber(arg[3]) } end
 assert(loadfile(arg[1]))("Marquee")
 ev("ADDON_LOADED", "Marquee")
 
@@ -123,7 +125,7 @@ progress(7) expect("7 (elsewhere) joins", "2,3,5,7,6,1")
 
 -- Accept quest 8: the game auto-tracks it. It must not become a pin.
 table.insert(logList, { id = 8, header = "Z2" }) zoneOf[8] = 2
-C_QuestLog.AddQuestWatch(8) ev("QUEST_ACCEPTED", 8) advance(3)
+C_QuestLog.AddQuestWatch(8) ev("QUEST_ACCEPTED", 8) advance(6)
 progress(1) expect("8 isn't pinned; 1 joins the elsewhere group", "2,3,5,1,7,6,8")
 C_QuestLog.AddQuestWatch(4) advance(3)
 expect("you track 4 again: newest pin on top", "4,2,3,5,1,7,6,8")
@@ -134,7 +136,15 @@ table.insert(logList, { isHeader = true, title = "The Stockade" })
 for _, id in ipairs({ 9, 10, 11 }) do table.insert(logList, { id = id, header = "The Stockade" }) end
 zoneOf[9], zoneOf[10], zoneOf[11] = 0, 0, 5
 here, zoneName, instanceName = nil, "Stormwind Stockade", "Stormwind Stockade"
-ev("ZONE_CHANGED_NEW_AREA") advance(3)
+ev("ZONE_CHANGED_NEW_AREA")
+if (MarqueeDB.retrackSeconds or 0) > 0 then
+	-- A fight starts partway through the step-by-step sort: it stops, and finishes after the fight.
+	advance(1.5 + 0.25) inCombat = true advance(5)
+	local mid = table.concat(watch, ",")
+	expect("combat mid-sort: it stopped partway", (mid ~= "4,2,1,7,6,3,5,8" and mid ~= "4,2,9,10,11,1,7,6,3,5,8") and mid or "")
+	inCombat = false ev("PLAYER_REGEN_ENABLED")
+end
+advance(3)
 expect("dungeon: its quests right below pins, above in progress elsewhere",
 	"4,2,9,10,11,1,7,6,3,5,8")
 
@@ -155,7 +165,7 @@ expect("zone quests by difficulty: grey, green (lower level first), yellow, red"
 -- The rest: grey goes last. 16 (grey) and 17 (green) are in zone 2.
 for _, id in ipairs({ 16, 17 }) do table.insert(logList, { id = id, header = "Z2" }); zoneOf[id] = 2 end
 diff[16], diff[17] = 0, 1
-ev("PLAYER_ENTERING_WORLD") advance(5)
+ev("PLAYER_ENTERING_WORLD") advance(8)
 expect("the rest: green before unknown, grey at the bottom",
 	"4,2,13,15,14,3,5,12,17,9,10,11,1,7,6,8,16")
 
@@ -164,9 +174,21 @@ local full = {}
 for i = 100, 99 + MAX do full[#full + 1] = i; table.insert(logList, { id = i, header = "Z9" }); zoneOf[i] = 9 end
 watch = full
 table.insert(logList, 2, { id = 18, header = "Z1" }) zoneOf[18] = 1
-ev("QUEST_ACCEPTED", 18) advance(3)
-expect("accept at the cap: new zone quest 18 sorted into the zone group",
-	"13,15,14,3,5,18,12,17,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116")
+local before = table.concat(watch, ",")
+ev("QUEST_ACCEPTED", 18) advance(2.5)
+expect("accept: nothing moves for the first few seconds", before)
+advance(6)
+expect("accept at the cap: 18 sorted into the zone group; the rest left as it was",
+	"13,15,14,3,5,18,12,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117")
+
+-- Turn in 13: a slot frees up, but nothing is pulled in to fill it, so nothing is retracked.
+for i, q in ipairs(logList) do if q.id == 13 then table.remove(logList, i) break end end
+C_QuestLog.RemoveQuestWatch(13) ev("QUEST_REMOVED", 13)
+local nLog = #MarqueeDB.log
+advance(4)
+expect("turn-in: no rebuild, the slot stays free",
+	(#MarqueeDB.log == nLog and "" or MarqueeDB.log[#MarqueeDB.log] .. " / ") .. table.concat(watch, ","))
+for _, l in ipairs(MarqueeDB.log) do if os.getenv("SIMLOG") then print("  log " .. l) end end
 print(("%d passed, %d failed"):format(passed, failed))
 if MAX < 25 then print("(cap " .. MAX .. ")") end
 os.exit(failed == 0 and 0 or 1)
